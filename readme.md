@@ -66,7 +66,7 @@ Pipeline: imputação por mediana + indicador de ausência e padronização nas 
 | Regressão Linear | 376.929 | 1.975.533 | -1,448 | 0,818 |
 | Baseline (mediana) | 718.214 | 1.268.029 | -0,009 | -0,048 |
 
-Ridge e Linear têm bom R² no log do preço, mas ao desfazer o log (`expm1`) alguns imóveis de valor muito alto geram previsões extremas que destroem o R² e o RMSE na escala original — o Random Forest não sofre esse efeito e é o modelo escolhido.
+Ridge e Linear têm bom R² no log do preço, mas ao desfazer o log (`expm`) alguns imóveis de valor muito alto geram previsões extremas que destroem o R² e o RMSE na escala original — o Random Forest não sofre esse efeito e é o modelo escolhido.
 
 ## 05 · Avaliação do modelo final
 
@@ -99,14 +99,14 @@ prever_preco(modelo, area_m2=100, quartos=3, suites=1, vagas=1, bairro="ASA NORT
 
 ## Principais dificuldades
 
-- **Qualidade dos dados**: valores de preenchimento claramente errados (ex.: preço 2.200 em vez de 2.200.000, área 1,4 em vez de 140 m²) exigiram diferenciar erro de digitação de outlier real antes de remover ou corrigir qualquer coisa.
+- **Qualidade dos dados**: valores de preenchimento errados (ex.: preço 2.200 em vez de 2.200.000, área 1,4 em vez de 140 m²) exigiram diferenciar erro de digitação de outlier real antes de remover ou corrigir qualquer coisa.
 - **Valores ausentes**: `suites` e `vagas` tinham bastante ausência — tratados com `SimpleImputer` (mediana) + indicador de ausência, em vez de descartar os registros.
-- **Assimetria do preço**: corrigida com `log1p`/`expm1`.
-- **Outliers**: IQR e Z-score usados só como ferramenta de investigação, nunca como regra automática de exclusão — imóveis de alto padrão podem ser legitimamente caros.
+- **Assimetria do preço**: corrigida com `log`/`expm`.
+- **Outliers**: IQR e Z-score usados só como ferramenta de investigação.
 
 ## Conclusão
 
-A preparação e correção cuidadosa da base foi decisiva para o resultado final. `area_m2` é, de longe, a variável mais relevante para o preço, o que a EDA já indicava pelas correlações. Entre os modelos testados, o Random Forest teve o melhor desempenho (R² ≈ 0,90, erro percentual mediano ≈ 10%) e foi o escolhido; o modelo final está salvo e pronto para gerar novas previsões sem retreinar.
+A preparação e correção da base foi decisiva para o resultado final. `area_m2` é, de longe, a variável mais relevante para o preço, o que a EDA já indicava pelas correlações. Entre os modelos testados, o Random Forest teve o melhor desempenho (R² ≈ 0,90, erro percentual mediano ≈ 10%) e foi o escolhido; o modelo final está salvo e pronto para gerar novas previsões sem retreinar.
 
 ## Tecnologias
 
