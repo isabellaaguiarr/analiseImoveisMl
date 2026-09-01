@@ -1,0 +1,28 @@
+{
+    "modelo": "RandomForestRegressor",
+    "variavel_alvo_original": "preco",
+    "variavel_alvo_modelada": "log1p(preco)",
+    "features": [
+        "area_m2",
+        "quartos",
+        "suites",
+        "vagas",
+        "bairro"
+    ],
+    "variaveis_numericas": [
+        "area_m2",
+        "quartos",
+        "suites",
+        "vagas"
+    ],
+    "variaveis_categoricas": [
+        "bairro"
+    ],
+    "quantidade_registros_treinamento": 1697,
+    "parametros": {
+        "n_estimators": 300,
+        "random_state": 42,
+        "min_samples_leaf": 2
+    },
+    "observacao": "O modelo retorna o preco na escala original apos aplicar expm1 na previsao."
+}

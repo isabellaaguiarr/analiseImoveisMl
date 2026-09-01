@@ -1,105 +1,121 @@
-# Scraper DFImoveis — APARTAMENTOS à venda, Asa Sul + Asa Norte
+# Análise e Predição de Preços de Imóveis
 
-Coleta os anúncios de **apartamento à venda** nas zonas centrais de Brasília
-(Asa Sul e Asa Norte) do site dfimoveis.com.br.
+Análise de apartamentos à venda em Brasília (Asa Sul e Asa Norte) e construção de um modelo de regressão para estimar o preço a partir de área, quartos, suítes, vagas e bairro.
 
-## Filtro de tipo
+## Estrutura do projeto
 
-O padrão é **só apartamento**. O casamento é exato sobre o tipo do anúncio
-(normalizado sem acento/caixa): `Apartamento` entra; `Kitnet`, `Hotel Flat`,
-`Casa`, `Sala`, `Loja`, `Garagem`, `Prédio`, `Lote` ficam de fora.
-
-```bash
-python dfimoveis_scraper.py                        # só apartamento (padrão)
-python dfimoveis_scraper.py --tipos apartamento kitnet
-python dfimoveis_scraper.py --tudo                 # sem filtro nenhum
+```text
+Script/
+  01_eda.py                 analise exploratoria inicial
+  02_limpeza.py              limpeza e padronizacao da base
+  03_analise.py               estatisticas, outliers e correlacoes
+  04_pipeline_regressao.py    comparacao de modelos de regressao
+  05_avaliacao_modelo.py      avaliacao detalhada do modelo final
+  06_modelo_final.py          treino final, salvamento e prever_preco()
+Data/            base bruta, base limpa e resultados intermediarios
+Modelo/           modelo treinado (.joblib) e metadados
+Resultados/       metricas e graficos da avaliacao final
 ```
 
-O filtro age em dois pontos: no card da busca (tipo lido do `<h3>`) e de novo
-no fim, contra o `tipoFormatado` da página do imóvel — que é o dado oficial.
+Cada script lê a saída do anterior (a base bruta em `Data/`, depois a base limpa) e roda de forma independente com `python Script/0N_*.py`.
 
-## Por que ele varre `/apartamento` e não `/imoveis`
+## 01 · EDA
 
-Medi as duas seções da Asa Sul, anúncio por anúncio:
+Primeiro contato com a base: shape, tipos, nulos, valores únicos, duplicidades e distribuição das variáveis principais, antes de qualquer alteração.
 
-| seção | páginas | anúncios | apartamentos |
-|---|---|---|---|
-| `/imoveis` (tudo) | 56 | 1.653 | 697 |
-| `/apartamento` | 25 | 726 (697 apto + 29 kitnet) | **697** |
+## 02 · Limpeza
 
-A seção `/apartamento` contém **todos** os 697 apartamentos — nenhum ficou de
-fora — em menos da metade das páginas. Ela só é "suja" (deixa kitnet vazar),
-e disso o filtro do parser cuida. Por isso, quando você pede um tipo só, o
-script varre direto a seção daquele tipo; com dois ou mais tipos, ele volta
-para `/imoveis` e filtra.
+Conversão segura de `preco`, `preco_m2` e das variáveis numéricas, correção de registros com erro de preenchimento confirmado pela descrição do anúncio, marcação de registros suspeitos e geração da base limpa.
 
-**Volume atual:** Asa Sul 726 · Asa Norte 1.147 → ~1.700 apartamentos, dos
-quais ~1.840 menos os kitnets ≈ **1.800 anúncios varridos, ~1.720 apartamentos
-no resultado**.
+Correções aplicadas (confirmadas no texto do anúncio):
 
-## Estrutura do site (mapeada na marra)
+| Código | Campo | Valor corrigido |
+| --- | --- | --- |
+| 1401812 | area_m2 | 140 |
+| 1061558 | preco | 2.200.000 |
+| 880341018-251 | vagas | 1 |
+| 1410263 | area_m2 | 31 |
 
-| coisa | detalhe |
-|---|---|
-| URL da busca | `/venda/df/brasilia/<bairro>/<tipo>?pagina=N` — 30 por página |
-| Renderização | **HTML no servidor** — não precisa de navegador/JS |
-| Card | `article[itemtype="https://schema.org/RealEstateListing"]` (microdata) |
-| Página do imóvel | `/imovel/<slug>-<id>` — dados limpos em `<input type="hidden">` |
+Um registro com preço de R$ 810.000.000 não teve o valor correto confirmado — foi mantido na base, mas marcado como suspeito e excluído da modelagem.
 
-## Campos coletados
+Resultado: **1.698 registros** na base limpa, **1.697 válidos** para análise/modelagem.
 
-**Da listagem:** id, url, título, negócio, tipo, área, preço, preço/m², quartos,
-suítes, vagas, chamada, descrição curta, anunciante, selos.
+## 03 · Análise estatística
 
-**Da página do imóvel:** código interno, id externo, CEP, cidade/bairro/UF,
-endereço completo, descrição completa, condomínio, IPTU, características
-(ar-condicionado, armários, etc.), qtd. de fotos, foto de capa, anunciante,
-CRECI, id e e-mail do anunciante.
+Descritivas, histogramas, boxplots, outliers (IQR e Z-score) e correlações.
 
-## Uso
+| Variável | Pearson c/ preço | Spearman c/ preço |
+| --- | ---: | ---: |
+| area_m2 | 0,897 | 0,920 |
+| suites | 0,591 | 0,495 |
+| vagas | 0,560 | 0,477 |
+| quartos | 0,509 | 0,741 |
 
-```bash
-pip install requests beautifulsoup4 lxml openpyxl
+`area_m2` domina a relação com o preço nas duas medidas.
 
-python dfimoveis_scraper.py --limite 30     # confere a saída primeiro
-python dfimoveis_scraper.py                 # rodada completa
-python dfimoveis_scraper.py --sem-detalhes  # só a listagem (~60 requests)
-python dfimoveis_scraper.py --engine playwright   # fallback se bloquear
+O preço tem forte assimetria positiva (skew ≈ **6,83**). Aplicando `log_preco = np.log1p(preco)` a assimetria cai para ≈ **0,16** — por isso o alvo dos modelos é o log do preço (convertido de volta com `np.expm1` nas previsões).
+
+## 04 · Comparação de modelos
+
+Pipeline: imputação por mediana + indicador de ausência e padronização nas numéricas; imputação pela moda + one-hot em `bairro`. Split 80/20, `random_state=42`.
+
+| Modelo | MAE | RMSE | R² preço | R² log |
+| --- | ---: | ---: | ---: | ---: |
+| **Random Forest** | 185.929 | 397.475 | 0,901 | 0,915 |
+| Ridge | 376.493 | 1.970.566 | -1,436 | 0,818 |
+| Regressão Linear | 376.929 | 1.975.533 | -1,448 | 0,818 |
+| Baseline (mediana) | 718.214 | 1.268.029 | -0,009 | -0,048 |
+
+Ridge e Linear têm bom R² no log do preço, mas ao desfazer o log (`expm1`) alguns imóveis de valor muito alto geram previsões extremas que destroem o R² e o RMSE na escala original — o Random Forest não sofre esse efeito e é o modelo escolhido.
+
+## 05 · Avaliação do modelo final
+
+Random Forest reavaliado com o mesmo split 80/20:
+
+| Métrica | Resultado |
+| --- | ---: |
+| MAE | R$ 185.929 |
+| RMSE | R$ 397.475 |
+| R² no preço | 0,901 |
+| R² no log do preço | 0,915 |
+| Mediana do erro percentual | 10,16% |
+
+O modelo explica ~90% da variação dos preços no teste; metade das previsões erra menos de 10,16%. Os maiores erros concentram-se nos imóveis de maior valor (menos representados na base).
+
+Importância de variáveis (Random Forest): `area_m2` domina com ~92%; o restante se divide entre indicador de ausência de vagas, vagas, indicador de ausência de suítes, quartos, suítes e os dummies de bairro (Asa Sul/Asa Norte).
+
+Gráficos e CSVs salvos em `Resultados/`.
+
+## 06 · Modelo final
+
+Treinado com toda a base válida (1.697 registros) e salvo em `Modelo/modelo_random_forest_imoveis.joblib`, com metadados em `Modelo/metadados_modelo.json`.
+
+```python
+prever_preco(modelo, area_m2=100, quartos=3, suites=1, vagas=1, bairro="ASA NORTE")
+# R$ 1.358.014,20
 ```
 
-Saída em `saida/`: `dfimoveis_apartamento_venda.csv` e `.xlsx`, mais
-`listagem.jsonl` / `detalhes.jsonl` (bruto) e `falhas.txt` se algo não abrir.
+`suites` e `vagas` ausentes podem ser passados como `np.nan` — o pipeline trata isso automaticamente.
 
-## Opções
+## Principais dificuldades
 
-| flag | padrão | o que faz |
-|---|---|---|
-| `--tipos` | `apartamento` | tipos aceitos |
-| `--tudo` | off | desliga o filtro de tipo |
-| `--bairros` | `asa-sul asa-norte` | bairros (slug do site) |
-| `--negocio` | `venda` | `venda` ou `aluguel` |
-| `--workers` | `4` | requisições simultâneas nos detalhes |
-| `--delay` | `0.8` | pausa média entre requisições (s) |
-| `--limite` | `0` | máx. de anúncios (0 = tudo) |
-| `--sem-detalhes` | off | pula a etapa 2 |
-| `--engine` | `requests` | `requests` ou `playwright` |
+- **Qualidade dos dados**: valores de preenchimento claramente errados (ex.: preço 2.200 em vez de 2.200.000, área 1,4 em vez de 140 m²) exigiram diferenciar erro de digitação de outlier real antes de remover ou corrigir qualquer coisa.
+- **Valores ausentes**: `suites` e `vagas` tinham bastante ausência — tratados com `SimpleImputer` (mediana) + indicador de ausência, em vez de descartar os registros.
+- **Assimetria do preço**: corrigida com `log1p`/`expm1`.
+- **Outliers**: IQR e Z-score usados só como ferramenta de investigação, nunca como regra automática de exclusão — imóveis de alto padrão podem ser legitimamente caros.
 
-## Garantias de cobertura
+## Conclusão
 
-- Paginação só encerra quando uma página vier com HTTP 200 e **zero cards**.
-- Falha de rede numa página: 3 tentativas com pausa crescente; se ainda falhar,
-  registra e **segue** (não aborta a varredura).
-- Confere o total coletado contra o que o site anuncia no `<title>` e avisa se
-  vier menos de 95%.
-- Resumível: `detalhes.jsonl` é escrito linha a linha; rodar de novo pega só o
-  que falta.
+A preparação e correção cuidadosa da base foi decisiva para o resultado final. `area_m2` é, de longe, a variável mais relevante para o preço, o que a EDA já indicava pelas correlações. Entre os modelos testados, o Random Forest teve o melhor desempenho (R² ≈ 0,90, erro percentual mediano ≈ 10%) e foi o escolhido; o modelo final está salvo e pronto para gerar novas previsões sem retreinar.
 
-## Notas
+## Tecnologias
 
-- **Ritmo:** `--delay 0.8` + 4 workers ≈ 5 req/s de pico; rodada completa
-  ~15-20 min. O retry já trata 429, mas não force.
-- **Anti-bot:** hoje o HTML vem liso com `requests` + User-Agent de navegador.
-  Se aparecer Cloudflare, `--engine playwright`
-  (`pip install playwright && playwright install chromium`).
-- **Legal:** dados públicos de anúncio. Análise própria é uma coisa; republicar
-  o acervo é outra — valem o `robots.txt` e os termos do site.
+Python · Pandas · NumPy · Matplotlib · SciPy · Scikit-learn · Joblib
+
+## Fluxo
+
+```text
+Data (bruta) -> 01_eda -> 02_limpeza -> Data (limpa) -> 03_analise
+   -> 04_pipeline_regressao -> Random Forest selecionado
+   -> 05_avaliacao_modelo -> 06_modelo_final -> Modelo salvo
+```
