@@ -6,18 +6,17 @@ Análise de apartamentos à venda em Brasília (Asa Sul e Asa Norte) e construç
 
 ```text
 Script/
-  01_eda.py                 analise exploratoria inicial
-  02_limpeza.py              limpeza e padronizacao da base
+  01_eda.py                   analise exploratoria inicial
+  02_limpeza.py               limpeza e padronizacao da base
   03_analise.py               estatisticas, outliers e correlacoes
   04_pipeline_regressao.py    comparacao de modelos de regressao
   05_avaliacao_modelo.py      avaliacao detalhada do modelo final
   06_modelo_final.py          treino final, salvamento e prever_preco()
-Data/            base bruta, base limpa e resultados intermediarios
+
+Data/             base bruta, base limpa e resultados intermediarios
 Modelo/           modelo treinado (.joblib) e metadados
 Resultados/       metricas e graficos da avaliacao final
 ```
-
-Cada script lê a saída do anterior (a base bruta em `Data/`, depois a base limpa) e roda de forma independente com `python Script/0N_*.py`.
 
 ## 01 · EDA
 
@@ -25,7 +24,7 @@ Primeiro contato com a base: shape, tipos, nulos, valores únicos, duplicidades 
 
 ## 02 · Limpeza
 
-Conversão segura de `preco`, `preco_m2` e das variáveis numéricas, correção de registros com erro de preenchimento confirmado pela descrição do anúncio, marcação de registros suspeitos e geração da base limpa.
+Conversão de `preco`, `preco_m2` e das variáveis numéricas, correção de registros com erro de preenchimento confirmado pela descrição do anúncio, marcação de registros suspeitos e geração da base limpa.
 
 Correções aplicadas (confirmadas no texto do anúncio):
 
@@ -36,7 +35,7 @@ Correções aplicadas (confirmadas no texto do anúncio):
 | 880341018-251 | vagas | 1 |
 | 1410263 | area_m2 | 31 |
 
-Um registro com preço de R$ 810.000.000 não teve o valor correto confirmado — foi mantido na base, mas marcado como suspeito e excluído da modelagem.
+Um registro com preço de R$ 810.000.000 não teve o valor correto confirmado, foi mantido na base, mas marcado como suspeito e excluído da modelagem.
 
 Resultado: **1.698 registros** na base limpa, **1.697 válidos** para análise/modelagem.
 
@@ -53,7 +52,7 @@ Descritivas, histogramas, boxplots, outliers (IQR e Z-score) e correlações.
 
 `area_m2` domina a relação com o preço nas duas medidas.
 
-O preço tem forte assimetria positiva (skew ≈ **6,83**). Aplicando `log_preco = np.log1p(preco)` a assimetria cai para ≈ **0,16** — por isso o alvo dos modelos é o log do preço (convertido de volta com `np.expm1` nas previsões).
+O preço tem forte assimetria positiva (skew ≈ **6,83**). Aplicando `log_preco = np.log1p(preco)` a assimetria cai para ≈ **0,16**, por isso o alvo dos modelos é o log do preço (convertido de volta com `np.expm1` nas previsões).
 
 ## 04 · Comparação de modelos
 
@@ -66,7 +65,7 @@ Pipeline: imputação por mediana + indicador de ausência e padronização nas 
 | Regressão Linear | 376.929 | 1.975.533 | -1,448 | 0,818 |
 | Baseline (mediana) | 718.214 | 1.268.029 | -0,009 | -0,048 |
 
-Ridge e Linear têm bom R² no log do preço, mas ao desfazer o log (`expm`) alguns imóveis de valor muito alto geram previsões extremas que destroem o R² e o RMSE na escala original — o Random Forest não sofre esse efeito e é o modelo escolhido.
+Ridge e Linear têm bom R² no log do preço, mas ao desfazer o log (`expm`) alguns imóveis de valor muito alto geram previsões extremas que destroem o R² e o RMSE na escala original, o Random Forest não sofre esse efeito e é o modelo escolhido.
 
 ## 05 · Avaliação do modelo final
 
@@ -116,6 +115,6 @@ Python · Pandas · NumPy · Matplotlib · SciPy · Scikit-learn · Joblib
 
 ```text
 Data (bruta) -> 01_eda -> 02_limpeza -> Data (limpa) -> 03_analise
-   -> 04_pipeline_regressao -> Random Forest selecionado
-   -> 05_avaliacao_modelo -> 06_modelo_final -> Modelo salvo
+             -> 04_pipeline_regressao -> Random Forest selecionado
+             -> 05_avaliacao_modelo -> 06_modelo_final -> Modelo salvo
 ```
